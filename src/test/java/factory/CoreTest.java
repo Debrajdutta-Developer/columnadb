@@ -1,5 +1,6 @@
 package factory;
 
+import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
@@ -28,6 +29,38 @@ public class CoreTest {
         byte[] emptyRle = Core.ColumnBlockCodec.encodeRLE(new int[0]);
         int[] emptyDecoded = Core.ColumnBlockCodec.decodeRLE(emptyRle);
         check(emptyDecoded.length == 0, "RLE handles empty array inputs correctly");
+
+        boolean negativeLengthRejected = false;
+        try {
+            Core.ColumnBlockCodec.decodeRLE(ByteBuffer.allocate(4).putInt(-1).array());
+        } catch (IllegalArgumentException e) {
+            negativeLengthRejected = true;
+        }
+        check(negativeLengthRejected, "RLE rejects negative decoded lengths");
+
+        boolean oversizedLengthRejected = false;
+        try {
+            Core.ColumnBlockCodec.decodeRLE(ByteBuffer.allocate(4).putInt(1_000_001).array());
+        } catch (IllegalArgumentException e) {
+            oversizedLengthRejected = true;
+        }
+        check(oversizedLengthRejected, "RLE rejects oversized decoded lengths");
+
+        boolean zeroRunRejected = false;
+        try {
+            Core.ColumnBlockCodec.decodeRLE(ByteBuffer.allocate(12).putInt(2).putInt(0).putInt(7).array());
+        } catch (IllegalArgumentException e) {
+            zeroRunRejected = true;
+        }
+        check(zeroRunRejected, "RLE rejects zero-length runs");
+
+        boolean truncatedRunRejected = false;
+        try {
+            Core.ColumnBlockCodec.decodeRLE(ByteBuffer.allocate(8).putInt(2).putInt(2).array());
+        } catch (IllegalArgumentException e) {
+            truncatedRunRejected = true;
+        }
+        check(truncatedRunRejected, "RLE rejects truncated run records");
 
         // 3. CRC32 Checksum Integrity Test
         byte[] payload = "ColumnaDB columnar payload data".getBytes();

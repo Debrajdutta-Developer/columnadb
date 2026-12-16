@@ -94,22 +94,43 @@ public class Core {
         }
 
         public static int[] decodeRLE(byte[] bytes) {
+            if (bytes == null || bytes.length < Integer.BYTES) {
+                throw new IllegalArgumentException("RLE input is missing its length header");
+            }
             DataInputStream dis = new DataInputStream(new ByteArrayInputStream(bytes));
             try {
                 int total = dis.readInt();
-                if (total == 0) return new int[0];
+                final int maxDecodedValues = 1_000_000;
+                if (total < 0 || total > maxDecodedValues) {
+                    throw new IllegalArgumentException("RLE decoded length is outside the supported range");
+                }
+                if (total == 0) {
+                    if (dis.available() != 0) {
+                        throw new IllegalArgumentException("Unexpected data after empty RLE header");
+                    }
+                    return new int[0];
+                }
+
                 int[] result = new int[total];
                 int idx = 0;
-                while (idx < total && dis.available() > 0) {
+                while (idx < total) {
+                    if (dis.available() < 2 * Integer.BYTES) {
+                        throw new IllegalArgumentException("Truncated RLE run");
+                    }
                     int len = dis.readInt();
                     int val = dis.readInt();
-                    for (int i = 0; i < len && idx < total; i++) {
-                        result[idx++] = val;
+                    if (len <= 0 || len > total - idx) {
+                        throw new IllegalArgumentException("Invalid RLE run length");
                     }
+                    Arrays.fill(result, idx, idx + len, val);
+                    idx += len;
+                }
+                if (dis.available() != 0) {
+                    throw new IllegalArgumentException("Trailing data after RLE payload");
                 }
                 return result;
             } catch (IOException e) {
-                throw new RuntimeException(e);
+                throw new IllegalArgumentException("Malformed RLE payload", e);
             }
         }
 
